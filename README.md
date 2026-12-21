@@ -28,14 +28,21 @@ macOS puts your Mac to sleep when you close the lid. Awayke flips `pmset disable
 
 <img width="310" height="126" alt="Awayke menubar toggle" src="https://github.com/user-attachments/assets/457398c5-2324-4328-b2fe-a0d555042caf" />
 
-**Left-click** the laptop icon to toggle on/off.
+Click the laptop icon to keep your Mac awake, even with the lid closed. The icon color tells you what the screen does:
 
-**Right-click** for a bounded session:
+| Icon | Mac | Screen | How to turn it on |
+|---|---|---|---|
+| Outline | Sleeps normally | Sleeps normally | Click while Awayke is on |
+| Filled, black or white | Stays awake | Can sleep | Single-click |
+| Filled, purple | Stays awake | Stays awake | Double-click |
+
+If the icon is black or white, double-click it to switch to purple. A running timer or session continues.
+
+**Right-click** for a bounded session. The session keeps the current color, or starts in black or white if Awayke is off:
 
 - Stay active for 15min - 2h, or  until you close and reopen the lid
 - Or stay active until you've been idle for 5, 15, or 30 minutes. No keyboard or mouse input counts as idle, including while the lid is closed
 - Optional low-battery cutoff at 10%, 20%, or 30%
-- `Keep displays awake` is checked by default. Turn it off to let macOS run its normal screensaver and display sleep while Awayke keeps the Mac awake.
 
 Quitting Awayke always re-enables sleep.
 
@@ -82,7 +89,7 @@ Most keep-awake tools use `caffeinate` or IOKit power assertions. Those stop the
 
 The command Awayke runs is Apple's own tooling, and short sessions carry little thermal risk. Two rules:
 
-1. Don't put a lid-closed, awake MacBook in a bag. It will get hot.
+1. Don't put your MacBook in a bag while the icon is filled, in either color. It stays awake and will get hot.
 2. Keep it on AC power for anything long.
 
 Use at your own risk.

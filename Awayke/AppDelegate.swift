@@ -12,7 +12,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let powerManager = PowerManager()
     private let helper = HelperManager.shared
     private let displayKeeper = DisplayWakeKeeper()
-    private let keepDisplaysAwakePreference = KeepDisplaysAwakePreference()
     private let clamshellKeeper = ClamshellWakeKeeper()
     private let batteryMonitor = BatteryMonitor()
     private let autoOffTimer = AutoOffTimer()
@@ -25,8 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var wakeModeController = WakeModeController(
         assertions: displayKeeper,
         clamshell: clamshellKeeper,
-        fallback: powerManager,
-        shouldKeepDisplayAwake: keepDisplaysAwakePreference.value
+        fallback: powerManager
     )
     private lazy var statusInteractionController = StatusItemInteractionController(
         onAction: { [weak self] action in
@@ -180,10 +178,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Applies a user-requested mode. Always clears any battery suspension,
     /// because an explicit activation overrides the auto-off machine.
     ///
-    /// - Parameter session: How an active mode ends. Ignored when turning off.
-    private func setMode(_ mode: WakeMode, session: Session = .indefinite) {
+    /// - Parameter session: How an active mode ends. When nil, switching
+    ///   between active modes keeps the running session, and turning on
+    ///   starts an indefinite one. Ignored when turning off.
+    private func setMode(_ mode: WakeMode, session: Session? = nil) {
         guard !powerChangeInFlight else { return }
         powerChangeInFlight = true
+        let shouldKeepSession = session == nil && effectiveActive && mode.isActive
 
         wakeModeController.apply(mode) { [weak self] result in
             DispatchQueue.main.async {
@@ -197,9 +198,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     // counts as an override. Turning on at a healthy
                     // charge leaves auto-off armed for the discharge.
                     self.overrideBattery = mode.isActive && self.isBelowFloor
-                    self.cancelSessions()
-                    if mode.isActive {
-                        self.startSession(session)
+                    if !shouldKeepSession {
+                        self.cancelSessions()
+                        if mode.isActive {
+                            self.startSession(session ?? .indefinite)
+                        }
                     }
                     self.refreshStatusItem()
                 case .failure(let error):
@@ -377,21 +380,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             stateTitle = "Paused (low battery)"
         } else if effectiveActive, lidSession.isActive {
             stateTitle = lidSession.isWaitingForClose
-                ? "Lid-closed mode - waiting for lid to close"
-                : "Lid-closed mode - until lid reopens"
+                ? "\(modeTitle) - waiting for lid to close"
+                : "\(modeTitle) - until lid reopens"
         } else if effectiveActive, let remaining = autoOffTimer.remaining {
-            stateTitle = "Lid-closed mode - \(formatRemaining(remaining)) left"
+            stateTitle = "\(modeTitle) - \(formatRemaining(remaining)) left"
         } else if effectiveActive, let minutes = idleSession.idleMinutes {
-            stateTitle = "Lid-closed mode - until idle \(formatRemaining(TimeInterval(minutes) * 60))"
+            stateTitle = "\(modeTitle) - until idle \(formatRemaining(TimeInterval(minutes) * 60))"
         } else {
-            switch effectiveMode {
-            case .off:
-                stateTitle = "Off"
-            case .openLid:
-                stateTitle = "Open-lid mode"
-            case .lidClosed:
-                stateTitle = "Lid-closed mode"
-            }
+            stateTitle = modeTitle
         }
         let stateItem = NSMenuItem(title: stateTitle, action: nil, keyEquivalent: "")
         stateItem.isEnabled = false
@@ -400,7 +396,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
 
         menu.addItem(keepAwakeSubmenuItem())
-        menu.addItem(keepDisplaysAwakeMenuItem())
         menu.addItem(autoOffSubmenuItem())
 
         if let helperRow = helperStatusMenuItem() {
@@ -419,6 +414,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem?.menu = menu
         statusItem?.button?.performClick(nil)
         statusItem?.menu = nil
+    }
+
+    private var modeTitle: String {
+        switch effectiveMode {
+        case .off:
+            return "Off"
+        case .displayCanSleep:
+            return "On, screen can sleep"
+        case .displayAwake:
+            return "On, screen stays awake"
+        }
     }
 
     private func keepAwakeSubmenuItem() -> NSMenuItem {
@@ -505,18 +511,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return rest == 0 ? "\(hours)h" : "\(hours)h \(rest)m"
     }
 
-    private func keepDisplaysAwakeMenuItem() -> NSMenuItem {
-        let item = NSMenuItem(
-            title: "Keep displays awake",
-            action: #selector(menuToggleKeepDisplaysAwake),
-            keyEquivalent: ""
-        )
-        item.target = self
-        item.offStateImage = NSImage(size: item.onStateImage.size)
-        item.state = keepDisplaysAwakePreference.value ? .on : .off
-        return item
-    }
-
     private func autoOffSubmenuItem() -> NSMenuItem {
         let parent = NSMenuItem(title: "Auto-off on low battery", action: nil, keyEquivalent: "")
         let submenu = NSMenu()
@@ -555,34 +549,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if minutes > 0 {
             requestNotificationAuthorization()
         }
-        setMode(.lidClosed, session: minutes > 0 ? .timer(minutes: minutes) : .indefinite)
+        setMode(intentMode.modeForNewSession, session: minutes > 0 ? .timer(minutes: minutes) : .indefinite)
     }
 
     @objc private func menuKeepAwakeUntilLidReopens() {
         requestNotificationAuthorization()
-        setMode(.lidClosed, session: .untilLidReopens)
+        setMode(intentMode.modeForNewSession, session: .untilLidReopens)
     }
 
     @objc private func menuKeepAwakeUntilIdle(_ sender: NSMenuItem) {
         requestNotificationAuthorization()
-        setMode(.lidClosed, session: .untilIdle(minutes: sender.tag))
-    }
-
-    @objc private func menuToggleKeepDisplaysAwake() {
-        guard !powerChangeInFlight else { return }
-
-        let shouldKeepDisplayAwake = !keepDisplaysAwakePreference.value
-        wakeModeController.setShouldKeepDisplayAwake(
-            shouldKeepDisplayAwake
-        ) { [weak self] result in
-            guard let self else { return }
-            switch result {
-            case .success:
-                self.keepDisplaysAwakePreference.value = shouldKeepDisplayAwake
-            case .failure(let error):
-                self.presentError(error)
-            }
-        }
+        setMode(intentMode.modeForNewSession, session: .untilIdle(minutes: sender.tag))
     }
 
     @objc private func menuSetThreshold(_ sender: NSMenuItem) {
@@ -636,27 +613,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         button.image = image
         button.contentTintColor = nil
         button.title = ""
-        if suspendedForBattery {
-            button.toolTip = "Awayke paused - battery below \(threshold)%. Plug in to resume."
-        } else if effectiveMode == .lidClosed, lidSession.isActive {
-            button.toolTip = lidSession.isWaitingForClose
-                ? "Awayke Lid-closed mode is on - it will turn off after the lid is closed and reopened."
-                : "Awayke Lid-closed mode is on - it will turn off when the lid is reopened."
-        } else if effectiveMode == .lidClosed, let remaining = autoOffTimer.remaining {
-            button.toolTip = "Awayke Lid-closed mode is on - turning off in \(formatRemaining(remaining))."
-        } else if effectiveMode == .lidClosed, let minutes = idleSession.idleMinutes {
-            button.toolTip = "Awayke Lid-closed mode is on - it will turn off after \(minutes) minutes without keyboard or mouse input."
-        } else {
-            switch effectiveMode {
-            case .off:
-                button.toolTip = "Awayke is off. Single-click for Open-lid mode; double-click for Lid-closed mode."
-            case .openLid:
-                button.toolTip = "Awayke Open-lid mode is on. Single-click to turn off; double-click for Lid-closed mode."
-            case .lidClosed:
-                button.toolTip = "Awayke Lid-closed mode is on. Single-click or double-click to turn off."
-            }
-        }
+        button.toolTip = statusToolTip
         statusInteractionView?.toolTip = button.toolTip
+    }
+
+    private var statusToolTip: String {
+        if suspendedForBattery {
+            return "Awayke paused - battery below \(threshold)%. Plug in to resume."
+        }
+        switch effectiveMode {
+        case .off:
+            return "Awayke is off. Single-click to keep the Mac awake; double-click to keep the screen awake too."
+        case .displayCanSleep:
+            return "Awayke is on, screen can sleep. \(sessionToolTip)Single-click to turn off; double-click to keep the screen awake too."
+        case .displayAwake:
+            return "Awayke is on, screen stays awake. \(sessionToolTip)Single-click or double-click to turn off."
+        }
+    }
+
+    /// How the running session ends, with a trailing space, or empty when it
+    /// is indefinite.
+    private var sessionToolTip: String {
+        if lidSession.isActive {
+            return lidSession.isWaitingForClose
+                ? "Turns off after the lid is closed and reopened. "
+                : "Turns off when the lid is reopened. "
+        }
+        if let remaining = autoOffTimer.remaining {
+            return "Turns off in \(formatRemaining(remaining)). "
+        }
+        if let minutes = idleSession.idleMinutes {
+            return "Turns off after \(minutes) minutes without keyboard or mouse input. "
+        }
+        return ""
     }
 
     private func presentError(_ error: Error) {

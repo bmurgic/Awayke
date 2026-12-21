@@ -71,25 +71,6 @@ checkBool(AutoOffPolicy.shouldKeepOverride(true, onAC: true), false, "override e
 // nothing to keep when there was no override
 checkBool(AutoOffPolicy.shouldKeepOverride(false, onAC: false), false, "no override stays no override")
 
-let displayPreferenceSuite = "AwaykeTests.keepDisplaysAwake.\(UUID().uuidString)"
-let displayPreferenceDefaults = UserDefaults(suiteName: displayPreferenceSuite)!
-displayPreferenceDefaults.removePersistentDomain(forName: displayPreferenceSuite)
-defer {
-    displayPreferenceDefaults.removePersistentDomain(forName: displayPreferenceSuite)
-}
-
-let defaultDisplayPreference = KeepDisplaysAwakePreference(
-    defaults: displayPreferenceDefaults
-)
-checkBool(defaultDisplayPreference.value, true,
-          "keep-displays-awake preference defaults on")
-defaultDisplayPreference.value = false
-let reloadedDisplayPreference = KeepDisplaysAwakePreference(
-    defaults: displayPreferenceDefaults
-)
-checkBool(reloadedDisplayPreference.value, false,
-          "keep-displays-awake preference persists off")
-
 var nextAssertionID: IOPMAssertionID = 1
 var assertionReleaseAttempts: [IOPMAssertionID] = []
 var shouldFailDisplayRelease = true
@@ -228,18 +209,25 @@ func checkWakeMode(_ actual: WakeMode, _ expected: WakeMode, _ name: String) {
     }
 }
 
-checkWakeMode(WakeMode.off.target(after: .singleClick), .openLid,
-              "single click activates open-lid mode")
-checkWakeMode(WakeMode.openLid.target(after: .singleClick), .off,
-              "single click turns open-lid mode off")
-checkWakeMode(WakeMode.lidClosed.target(after: .singleClick), .off,
-              "single click turns lid-closed mode off")
-checkWakeMode(WakeMode.off.target(after: .doubleClick), .lidClosed,
-              "double click activates lid-closed mode")
-checkWakeMode(WakeMode.openLid.target(after: .doubleClick), .lidClosed,
-              "double click upgrades open-lid mode")
-checkWakeMode(WakeMode.lidClosed.target(after: .doubleClick), .off,
-              "double click turns lid-closed mode off")
+checkWakeMode(WakeMode.off.target(after: .singleClick), .displayCanSleep,
+              "single click turns on and lets the display sleep")
+checkWakeMode(WakeMode.displayCanSleep.target(after: .singleClick), .off,
+              "single click turns display-can-sleep mode off")
+checkWakeMode(WakeMode.displayAwake.target(after: .singleClick), .off,
+              "single click turns display-awake mode off")
+checkWakeMode(WakeMode.off.target(after: .doubleClick), .displayAwake,
+              "double click turns on and keeps the display awake")
+checkWakeMode(WakeMode.displayCanSleep.target(after: .doubleClick), .displayAwake,
+              "double click switches to display-awake mode")
+checkWakeMode(WakeMode.displayAwake.target(after: .doubleClick), .off,
+              "double click turns display-awake mode off")
+
+checkWakeMode(WakeMode.off.modeForNewSession, .displayCanSleep,
+              "menu session started while off lets the display sleep")
+checkWakeMode(WakeMode.displayCanSleep.modeForNewSession, .displayCanSleep,
+              "menu session keeps display-can-sleep mode")
+checkWakeMode(WakeMode.displayAwake.modeForNewSession, .displayAwake,
+              "menu session keeps display-awake mode")
 
 final class ManualClickScheduler {
     private(set) var delay: TimeInterval?
@@ -433,84 +421,87 @@ final class FakeSleepFallback: SleepFallbackControlling {
 func makeWakeController(
     assertions: FakeWakeAssertions = FakeWakeAssertions(),
     clamshell: FakeClamshellSleep = FakeClamshellSleep(),
-    fallback: FakeSleepFallback = FakeSleepFallback(),
-    shouldKeepDisplayAwake: Bool = true
+    fallback: FakeSleepFallback = FakeSleepFallback()
 ) -> (WakeModeController, FakeWakeAssertions, FakeClamshellSleep, FakeSleepFallback) {
     let controller = WakeModeController(
         assertions: assertions,
         clamshell: clamshell,
-        fallback: fallback,
-        shouldKeepDisplayAwake: shouldKeepDisplayAwake
+        fallback: fallback
     )
     return (controller, assertions, clamshell, fallback)
 }
 
-let openMode = makeWakeController()
-openMode.0.apply(.openLid) { _ in }
-checkWakeMode(openMode.0.mode, .openLid, "open-lid activation updates applied mode")
-checkBool(openMode.1.preventCount == 1, true, "open-lid activation starts assertions")
-checkBool(openMode.1.isKeepingDisplayAwake, true,
-          "open-lid mode keeps displays awake by default")
-checkBool(openMode.2.preventCount == 0, true, "open-lid activation leaves clamshell sleep alone")
-checkBool(openMode.3.calls.isEmpty, true, "open-lid activation does not use fallback")
-openMode.0.apply(.off) { _ in }
-checkBool(openMode.1.allowCount == 1, true, "open-lid shutdown releases assertions")
-checkBool(openMode.2.allowCount == 0, true, "open-lid shutdown leaves clamshell sleep alone")
+let displaySleepMode = makeWakeController()
+displaySleepMode.0.apply(.displayCanSleep) { _ in }
+checkWakeMode(displaySleepMode.0.mode, .displayCanSleep, "display-can-sleep activation updates mode")
+checkBool(displaySleepMode.1.isPreventingSystemIdleSleep, true,
+          "display-can-sleep mode prevents system idle sleep")
+checkBool(displaySleepMode.1.isKeepingDisplayAwake, false,
+          "display-can-sleep mode lets the display sleep")
+checkBool(displaySleepMode.2.preventCount == 1, true,
+          "display-can-sleep mode prevents lid-close sleep")
+displaySleepMode.0.apply(.off) { _ in }
+checkBool(displaySleepMode.1.isPreventingSystemIdleSleep, false,
+          "display-can-sleep shutdown releases assertions")
+checkBool(displaySleepMode.2.allowCount == 1, true,
+          "display-can-sleep shutdown restores lid-close sleep")
 
-let primaryClosedMode = makeWakeController()
-primaryClosedMode.0.apply(.lidClosed) { _ in }
-checkWakeMode(primaryClosedMode.0.mode, .lidClosed, "primary clamshell activation updates mode")
-checkBool(primaryClosedMode.1.preventCount == 1, true, "lid-closed activation starts assertions")
-checkBool(primaryClosedMode.1.isKeepingDisplayAwake, true,
-          "lid-closed mode keeps displays awake by default")
-checkBool(primaryClosedMode.2.preventCount == 1, true, "lid-closed activation applies selector")
-checkBool(primaryClosedMode.3.calls.isEmpty, true, "working selector skips fallback")
-primaryClosedMode.0.apply(.off) { _ in }
-checkWakeMode(primaryClosedMode.0.mode, .off, "turning off clears primary clamshell mode")
-checkBool(primaryClosedMode.1.allowCount == 1, true, "turning off releases assertions")
-checkBool(primaryClosedMode.2.allowCount == 1, true, "turning off restores clamshell sleep")
+let displayAwakeMode = makeWakeController()
+displayAwakeMode.0.apply(.displayAwake) { _ in }
+checkWakeMode(displayAwakeMode.0.mode, .displayAwake, "primary clamshell activation updates mode")
+checkBool(displayAwakeMode.1.preventCount == 1, true, "display-awake activation starts assertions")
+checkBool(displayAwakeMode.1.isKeepingDisplayAwake, true,
+          "display-awake mode keeps the display awake")
+checkBool(displayAwakeMode.2.preventCount == 1, true, "display-awake activation applies selector")
+checkBool(displayAwakeMode.3.calls.isEmpty, true, "working selector skips fallback")
+displayAwakeMode.0.apply(.off) { _ in }
+checkWakeMode(displayAwakeMode.0.mode, .off, "turning off clears primary clamshell mode")
+checkBool(displayAwakeMode.1.allowCount == 1, true, "turning off releases assertions")
+checkBool(displayAwakeMode.2.allowCount == 1, true, "turning off restores clamshell sleep")
 
 let failedRestoreClamshell = FakeClamshellSleep()
 let failedRestoreMode = makeWakeController(clamshell: failedRestoreClamshell)
-failedRestoreMode.0.apply(.lidClosed) { _ in }
+failedRestoreMode.0.apply(.displayAwake) { _ in }
 failedRestoreClamshell.allowResult = .failure(TestWakeError.failed)
 var restoreFailureReported = false
 failedRestoreMode.0.apply(.off) { result in
     if case .failure = result { restoreFailureReported = true }
 }
 checkBool(restoreFailureReported, true, "failed clamshell restore is reported")
-checkWakeMode(failedRestoreMode.0.mode, .lidClosed, "failed clamshell restore stays active")
+checkWakeMode(failedRestoreMode.0.mode, .displayAwake, "failed clamshell restore stays active")
 checkBool(failedRestoreMode.1.allowCount == 0, true, "failed clamshell restore keeps assertions")
 
 let fallbackClamshell = FakeClamshellSleep()
 fallbackClamshell.preventResult = .failure(TestWakeError.failed)
 let fallbackClosedMode = makeWakeController(clamshell: fallbackClamshell)
-fallbackClosedMode.0.apply(.lidClosed) { _ in }
-checkWakeMode(fallbackClosedMode.0.mode, .lidClosed, "fallback can activate lid-closed mode")
+fallbackClosedMode.0.apply(.displayAwake) { _ in }
+checkWakeMode(fallbackClosedMode.0.mode, .displayAwake, "fallback can activate display-awake mode")
 checkBool(fallbackClosedMode.3.calls == [true], true, "selector failure enables fallback")
 fallbackClosedMode.0.apply(.off) { _ in }
 checkBool(fallbackClosedMode.3.calls == [true, false], true, "turning off disables fallback")
 checkBool(fallbackClosedMode.1.allowCount == 1, true, "fallback shutdown releases assertions")
 checkBool(fallbackClosedMode.2.allowCount == 1, true, "fallback shutdown does not retry selector restore")
 
-let fallbackUpgradeClamshell = FakeClamshellSleep()
-fallbackUpgradeClamshell.preventResult = .failure(TestWakeError.failed)
-let fallbackUpgradeMode = makeWakeController(clamshell: fallbackUpgradeClamshell)
-fallbackUpgradeMode.0.apply(.lidClosed) { _ in }
-fallbackUpgradeMode.0.apply(.openLid) { _ in }
-checkWakeMode(fallbackUpgradeMode.0.mode, .openLid, "fallback can downgrade to open-lid mode")
-checkBool(fallbackUpgradeMode.3.calls == [true, false], true, "open-lid downgrade disables fallback")
-checkBool(fallbackUpgradeMode.2.allowCount == 1, true, "open-lid downgrade does not retry selector restore")
+let fallbackSwitchClamshell = FakeClamshellSleep()
+fallbackSwitchClamshell.preventResult = .failure(TestWakeError.failed)
+let fallbackSwitchMode = makeWakeController(clamshell: fallbackSwitchClamshell)
+fallbackSwitchMode.0.apply(.displayAwake) { _ in }
+fallbackSwitchMode.0.apply(.displayCanSleep) { _ in }
+checkWakeMode(fallbackSwitchMode.0.mode, .displayCanSleep, "mode switch works on the fallback")
+checkBool(fallbackSwitchMode.3.calls == [true], true, "mode switch keeps the fallback on")
+fallbackSwitchMode.0.apply(.off) { _ in }
+checkBool(fallbackSwitchMode.3.calls == [true, false], true,
+          "turning off after a mode switch disables the fallback")
 
 let failedAssertions = FakeWakeAssertions()
 failedAssertions.preventResult = .failure(TestWakeError.failed)
-let failedOpenMode = makeWakeController(assertions: failedAssertions)
-var openFailureReported = false
-failedOpenMode.0.apply(.openLid) { result in
-    if case .failure = result { openFailureReported = true }
+let failedAssertionMode = makeWakeController(assertions: failedAssertions)
+var assertionFailureReported = false
+failedAssertionMode.0.apply(.displayCanSleep) { result in
+    if case .failure = result { assertionFailureReported = true }
 }
-checkBool(openFailureReported, true, "assertion activation failure is reported")
-checkWakeMode(failedOpenMode.0.mode, .off, "failed open-lid activation stays off")
+checkBool(assertionFailureReported, true, "assertion activation failure is reported")
+checkWakeMode(failedAssertionMode.0.mode, .off, "failed assertion activation stays off")
 
 let failedClamshell = FakeClamshellSleep()
 failedClamshell.preventResult = .failure(TestWakeError.failed)
@@ -521,85 +512,39 @@ let failedClosedMode = makeWakeController(
     fallback: failedFallback
 )
 var closedFailureReported = false
-failedClosedMode.0.apply(.lidClosed) { result in
+failedClosedMode.0.apply(.displayAwake) { result in
     if case .failure = result { closedFailureReported = true }
 }
 checkBool(closedFailureReported, true, "clamshell activation failure is reported")
-checkWakeMode(failedClosedMode.0.mode, .off, "failed lid-closed activation stays off")
-checkBool(failedClosedMode.1.allowCount == 1, true, "failed lid-closed activation rolls back assertions")
-checkBool(failedClosedMode.2.allowCount == 1, true, "failed lid-closed activation restores selector")
+checkWakeMode(failedClosedMode.0.mode, .off, "failed display-awake activation stays off")
+checkBool(failedClosedMode.1.allowCount == 1, true, "failed display-awake activation rolls back assertions")
+checkBool(failedClosedMode.2.allowCount == 1, true, "failed display-awake activation restores selector")
 
-let displaySleepOpenMode = makeWakeController(shouldKeepDisplayAwake: false)
-displaySleepOpenMode.0.apply(.openLid) { _ in }
-checkBool(displaySleepOpenMode.1.isPreventingSystemIdleSleep, true,
-          "open-lid display sleep keeps system idle assertion")
-checkBool(displaySleepOpenMode.1.isKeepingDisplayAwake, false,
-          "open-lid display sleep omits display assertion")
+let switchMode = makeWakeController()
+switchMode.0.apply(.displayCanSleep) { _ in }
+switchMode.0.apply(.displayAwake) { _ in }
+checkWakeMode(switchMode.0.mode, .displayAwake, "switching to display-awake updates mode")
+checkBool(switchMode.1.isKeepingDisplayAwake, true, "switching to display-awake holds the display")
+switchMode.0.apply(.displayCanSleep) { _ in }
+checkBool(switchMode.1.isKeepingDisplayAwake, false,
+          "switching to display-can-sleep releases the display")
+checkBool(switchMode.1.isPreventingSystemIdleSleep, true, "mode switches keep the system awake")
+checkBool(switchMode.2.preventCount == 1 && switchMode.2.allowCount == 0, true,
+          "mode switches leave the lid-close override alone")
 
-let displaySleepClosedMode = makeWakeController(shouldKeepDisplayAwake: false)
-displaySleepClosedMode.0.apply(.lidClosed) { _ in }
-checkBool(displaySleepClosedMode.1.isPreventingSystemIdleSleep, true,
-          "lid-closed display sleep keeps system idle assertion")
-checkBool(displaySleepClosedMode.1.isKeepingDisplayAwake, false,
-          "lid-closed display sleep omits display assertion")
-checkBool(displaySleepClosedMode.2.preventCount == 1, true,
-          "lid-closed display sleep keeps clamshell override")
-
-var liveDisplayUpdateSucceeded = false
-displaySleepClosedMode.0.setShouldKeepDisplayAwake(true) { result in
-    if case .success = result { liveDisplayUpdateSucceeded = true }
+let failedSwitchAssertions = FakeWakeAssertions()
+let failedSwitchMode = makeWakeController(assertions: failedSwitchAssertions)
+failedSwitchMode.0.apply(.displayCanSleep) { _ in }
+failedSwitchAssertions.updateDisplayResult = .failure(TestWakeError.failed)
+var switchFailureReported = false
+failedSwitchMode.0.apply(.displayAwake) { result in
+    if case .failure = result { switchFailureReported = true }
 }
-checkBool(liveDisplayUpdateSucceeded, true,
-          "active display policy update succeeds")
-checkBool(displaySleepClosedMode.0.shouldKeepDisplayAwake, true,
-          "active display policy update records preference")
-checkBool(displaySleepClosedMode.1.isKeepingDisplayAwake, true,
-          "active display policy update starts display assertion")
-checkWakeMode(displaySleepClosedMode.0.mode, .lidClosed,
-              "active display policy update preserves wake mode")
-checkBool(displaySleepClosedMode.2.preventCount == 1, true,
-          "active display policy update does not repeat clamshell override")
-
-var liveDisplaySleepUpdateSucceeded = false
-displaySleepClosedMode.0.setShouldKeepDisplayAwake(false) { result in
-    if case .success = result { liveDisplaySleepUpdateSucceeded = true }
-}
-checkBool(liveDisplaySleepUpdateSucceeded, true,
-          "active display sleep update succeeds")
-checkBool(displaySleepClosedMode.1.isPreventingSystemIdleSleep, true,
-          "active display sleep update keeps system idle assertion")
-checkBool(displaySleepClosedMode.1.isKeepingDisplayAwake, false,
-          "active display sleep update releases display assertion")
-checkWakeMode(displaySleepClosedMode.0.mode, .lidClosed,
-              "active display sleep update preserves wake mode")
-checkBool(displaySleepClosedMode.2.preventCount == 1, true,
-          "active display sleep update does not repeat clamshell override")
-
-let inactiveDisplayPolicyMode = makeWakeController()
-inactiveDisplayPolicyMode.0.setShouldKeepDisplayAwake(false) { _ in }
-inactiveDisplayPolicyMode.0.apply(.openLid) { _ in }
-checkBool(inactiveDisplayPolicyMode.1.isPreventingSystemIdleSleep, true,
-          "inactive display policy keeps next mode awake")
-checkBool(inactiveDisplayPolicyMode.1.isKeepingDisplayAwake, false,
-          "inactive display policy applies to next mode")
-
-let failedDisplayUpdateAssertions = FakeWakeAssertions()
-let failedDisplayUpdateMode = makeWakeController(
-    assertions: failedDisplayUpdateAssertions,
-    shouldKeepDisplayAwake: false
-)
-failedDisplayUpdateMode.0.apply(.openLid) { _ in }
-failedDisplayUpdateAssertions.updateDisplayResult = .failure(TestWakeError.failed)
-var displayUpdateFailureReported = false
-failedDisplayUpdateMode.0.setShouldKeepDisplayAwake(true) { result in
-    if case .failure = result { displayUpdateFailureReported = true }
-}
-checkBool(displayUpdateFailureReported, true,
-          "failed display policy update is reported")
-checkBool(failedDisplayUpdateMode.0.shouldKeepDisplayAwake, false,
-          "failed display policy update retains previous preference")
-checkWakeMode(failedDisplayUpdateMode.0.mode, .openLid,
-              "failed display policy update preserves wake mode")
+checkBool(switchFailureReported, true, "failed mode switch is reported")
+checkWakeMode(failedSwitchMode.0.mode, .displayCanSleep, "failed mode switch keeps the previous mode")
+failedSwitchAssertions.updateDisplayResult = .success(())
+failedSwitchMode.0.apply(.displayAwake) { _ in }
+checkWakeMode(failedSwitchMode.0.mode, .displayAwake, "failed mode switch can be retried")
 
 if failures > 0 {
     print("\(failures) failing")

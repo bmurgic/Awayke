@@ -68,10 +68,10 @@ enum StatusIconRenderer {
             case .off:
                 drawStroke(screenPath, color: palette.screen)
                 drawFillAndStroke(basePath, color: palette.base)
-            case .openLid:
+            case .displayCanSleep:
                 drawFillAndStroke(screenPath, color: palette.screen)
                 drawFillAndStroke(basePath, color: palette.base)
-            case .lidClosed:
+            case .displayAwake:
                 drawFillAndStroke(screenPath, color: screenPurple)
                 drawFillAndStroke(basePath, color: basePurple)
             }
