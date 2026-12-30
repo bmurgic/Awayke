@@ -11,7 +11,7 @@ import Foundation
 
 final class HelperTool: NSObject, NSXPCListenerDelegate {
 
-    private let listener = NSXPCListener(machServiceName: AwaykeHelperConstants.machServiceName)
+    private let listener = NSXPCListener(machServiceName: AwaykeHelperConstants.label)
     private let queue = DispatchQueue(label: "daemonphantom.Awayke.Helper.sleep")
     private let hold = SleepHold(
         write: writeSleepDisabled,
@@ -73,6 +73,15 @@ final class ClientSession: NSObject, AwaykeHelperProtocol {
 
     func version(reply: @escaping (Int) -> Void) {
         reply(AwaykeHelperConstants.version)
+    }
+
+    func retire(reply: @escaping () -> Void) {
+        queue.async {
+            restartIfSleepStaysDisabled(self.hold.recover())
+            reply()
+            // Leaves time for the reply to reach the app.
+            self.queue.asyncAfter(deadline: .now() + 0.2) { exit(EXIT_SUCCESS) }
+        }
     }
 
     func disconnected() {

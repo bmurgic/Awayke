@@ -70,6 +70,12 @@ open Awayke.xcodeproj
 
 Requires Xcode 16+ and macOS 13 Ventura or later.
 
+To install your own build, sign it with your Apple Development certificate. Without one, macOS refuses to start the helper after the helper changes:
+
+```bash
+scripts/build-local.sh
+```
+
 > **Why isn't this on the App Store?**
 > App Store sandboxing blocks the system call Awayke depends on. Lunar, TextExpander, and BetterTouchTool ship outside the App Store for the same reason.
 

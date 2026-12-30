@@ -91,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        Task { await helper.removeLegacyHelper() }
         helper.register()
         helper.onSleepHoldLost = { [weak self] in self?.endSession(reason: .helperLost) }
 

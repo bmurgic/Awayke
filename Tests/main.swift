@@ -586,6 +586,7 @@ checkBool(DesktopMode.isActive(copyPowerSourcesInfo: { nil }), false,
 
 checkSleepSetting()
 checkSleepHoldKeeper()
+checkRetrying()
 
 if failures > 0 {
     print("\(failures) failing")

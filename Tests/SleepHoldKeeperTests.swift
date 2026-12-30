@@ -1,7 +1,7 @@
 import Foundation
 
 /// Runs async work to completion from the synchronous test script.
-private func finish(_ work: @escaping @MainActor () async -> Void) {
+func finish(_ work: @escaping @MainActor () async -> Void) {
     var isDone = false
     Task { @MainActor in
         await work()

@@ -43,9 +43,9 @@ final class HelperManager {
 
     static let shared = HelperManager()
 
-    private static let plistName = "daemonphantom.Awayke.Helper.plist"
-    private static let machServiceName = "daemonphantom.Awayke.Helper"
-
+    /// macOS refuses a registration that follows an unregistration too closely.
+    private let registrationPauses: [Double] = [1, 2, 4]
+    private let retirementPause = 1.0
     private let service: SMAppService
     private var connection: NSXPCConnection?
     private lazy var holdKeeper = SleepHoldKeeper { [unowned self] disable in
@@ -58,7 +58,7 @@ final class HelperManager {
     }
 
     private init() {
-        self.service = SMAppService.daemon(plistName: Self.plistName)
+        self.service = SMAppService.daemon(plistName: AwaykeHelperConstants.plistName)
     }
 
     var state: HelperState {
@@ -115,8 +115,8 @@ final class HelperManager {
         }
     }
 
-    /// An update replaces the app's files but not the running helper, so the
-    /// old one is unregistered when it does not report the current version.
+    /// An update replaces the app's files but not the running helper. One that
+    /// answers is asked to exit. One that doesn't is registered again.
     func replaceOutdatedHelper() async {
         guard isUsable else { return }
         let runningVersion = try? await call { (proxy, finish: @escaping (Result<Int, Error>) -> Void) in
@@ -124,13 +124,39 @@ final class HelperManager {
         }
         guard runningVersion != AwaykeHelperConstants.version else { return }
 
-        invalidateConnection()
         do {
-            try await service.unregister()
-            try service.register()
+            if runningVersion == nil {
+                invalidateConnection()
+                try await service.unregister()
+                try await retrying(pauses: registrationPauses, pause: sleep(seconds:)) {
+                    try service.register()
+                }
+            } else {
+                try await call { (proxy, finish: @escaping (Result<Void, Error>) -> Void) in
+                    proxy.retire { finish(.success(())) }
+                }
+                await sleep(seconds: retirementPause)
+                invalidateConnection()
+            }
         } catch {
             NSLog("Awayke: replacing the outdated helper failed: \(error.localizedDescription)")
         }
+    }
+
+    /// Removes the helper of an older release, which would otherwise be left
+    /// for launchd to keep retrying.
+    func removeLegacyHelper() async {
+        let legacy = SMAppService.daemon(plistName: AwaykeHelperConstants.legacyPlistName)
+        do {
+            try await legacy.unregister()
+        } catch {
+            // Also the answer when there was nothing to remove.
+            NSLog("Awayke: no old helper removed: \(error.localizedDescription)")
+        }
+    }
+
+    private func sleep(seconds: Double) async {
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
     }
 
     /// Exactly one of the reply or the connection's error handler runs.
@@ -162,7 +188,9 @@ final class HelperManager {
 
     /// The helper restores sleep when it restarts or loses the app, so a lost
     /// connection has to ask again.
-    private func restoreHoldOnNewConnection() {
+    private func restoreHoldOnNewConnection(from interrupted: NSXPCConnection?) {
+        // A replaced connection reports late and must not drop the new one.
+        guard connection === interrupted else { return }
         invalidateConnection()
         Task {
             await holdKeeper.restore()
@@ -170,7 +198,7 @@ final class HelperManager {
     }
 
     private func makeConnection() -> NSXPCConnection {
-        let conn = NSXPCConnection(machServiceName: Self.machServiceName, options: .privileged)
+        let conn = NSXPCConnection(machServiceName: AwaykeHelperConstants.label, options: .privileged)
         conn.remoteObjectInterface = NSXPCInterface(with: AwaykeHelperProtocol.self)
         conn.invalidationHandler = { [weak self, weak conn] in
             // A replaced connection reports late and must not drop the new one.
@@ -180,8 +208,8 @@ final class HelperManager {
                 }
             }
         }
-        conn.interruptionHandler = { [weak self] in
-            DispatchQueue.main.async { self?.restoreHoldOnNewConnection() }
+        conn.interruptionHandler = { [weak self, weak conn] in
+            DispatchQueue.main.async { self?.restoreHoldOnNewConnection(from: conn) }
         }
         conn.resume()
         return conn
