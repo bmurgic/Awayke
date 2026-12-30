@@ -19,7 +19,7 @@ final class HelperTool: NSObject, NSXPCListenerDelegate {
     )
 
     func run() {
-        queue.sync { hold.recover() }
+        queue.sync { restartIfSleepStaysDisabled(hold.recover()) }
         listener.delegate = self
         listener.resume()
         RunLoop.current.run()
@@ -76,8 +76,16 @@ final class ClientSession: NSObject, AwaykeHelperProtocol {
     }
 
     func disconnected() {
-        queue.async { self.hold.ownerGone(self.id) }
+        queue.async { restartIfSleepStaysDisabled(self.hold.ownerGone(self.id)) }
     }
+}
+
+/// launchd restarts a helper that exits with a failure, and the new one tries
+/// again from the marker file.
+private func restartIfSleepStaysDisabled(_ error: NSError?) {
+    guard let error else { return }
+    NSLog("Awayke helper: couldn't restore sleep: \(error.localizedDescription)")
+    exit(EXIT_FAILURE)
 }
 
 private func writeSleepDisabled(_ disable: Bool) -> NSError? {

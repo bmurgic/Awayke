@@ -67,12 +67,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case timer
         case lidReopened
         case idle(minutes: Int)
+        case helperLost
 
         var notificationBody: String {
             switch self {
             case .timer: return "Timer finished."
             case .lidReopened: return "The lid was reopened."
             case .idle(let minutes): return "No activity for \(minutes) minutes."
+            case .helperLost: return "Lost the helper that was blocking sleep."
             }
         }
     }
@@ -90,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         helper.register()
+        helper.onSleepHoldLost = { [weak self] in self?.endSession(reason: .helperLost) }
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.autosaveName = "Awayke"
@@ -133,9 +136,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     powerChangeInFlight = false
                     return
                 }
-                powerManager.disableSleep(false) { [weak self] _ in
-                    self?.powerChangeInFlight = false
+                // The helper only, so this cleanup never asks for a password.
+                do {
+                    try await helper.setSleepDisabled(false)
+                } catch {
+                    NSLog("Awayke: couldn't reset the sleep setting: \(error.localizedDescription)")
                 }
+                powerChangeInFlight = false
             }
         }
 
@@ -304,6 +311,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.overrideBattery = false
                     self.refreshStatusItem()
                     self.notify(title: "Awayke turned off", body: reason.notificationBody)
+                    // The Mac can now sleep against the user's wish, so this
+                    // one is not left to a notification they may not allow.
+                    if case .helperLost = reason {
+                        self.presentError(HelperError.sleepHoldLost)
+                    }
                 case .failure(let error):
                     // Do not claim the session ended if the active wake
                     // mechanism could not be restored. The icon remains

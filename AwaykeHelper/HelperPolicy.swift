@@ -41,15 +41,16 @@ final class SleepHold {
         return nil
     }
 
-    func ownerGone(_ goneOwner: AnyHashable) {
-        guard goneOwner == owner else { return }
-        _ = release()
+    /// Returns the error when sleep could not be restored.
+    func ownerGone(_ goneOwner: AnyHashable) -> NSError? {
+        guard goneOwner == owner else { return nil }
+        return release()
     }
 
     /// Restores sleep if an earlier helper process left it disabled.
-    func recover() {
-        guard FileManager.default.fileExists(atPath: markerURL.path) else { return }
-        _ = release()
+    func recover() -> NSError? {
+        guard FileManager.default.fileExists(atPath: markerURL.path) else { return nil }
+        return release()
     }
 
     private func release() -> NSError? {

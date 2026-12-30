@@ -585,6 +585,7 @@ checkBool(DesktopMode.isActive(copyPowerSourcesInfo: { nil }), false,
           "missing power information does not count as AC power")
 
 checkSleepSetting()
+checkSleepHoldKeeper()
 
 if failures > 0 {
     print("\(failures) failing")

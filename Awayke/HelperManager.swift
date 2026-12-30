@@ -18,6 +18,7 @@ enum HelperError: LocalizedError {
     case helperUnavailable
     case connectionFailed(String)
     case remoteError(Error)
+    case sleepHoldLost
 
     var errorDescription: String? {
         switch self {
@@ -27,6 +28,8 @@ enum HelperError: LocalizedError {
             return "Couldn't connect to Awayke's helper: \(detail)"
         case .remoteError(let underlying):
             return underlying.localizedDescription
+        case .sleepHoldLost:
+            return "Lost the connection to Awayke's helper, so Awayke turned itself off."
         }
     }
 }
@@ -40,7 +43,14 @@ final class HelperManager {
 
     private let service: SMAppService
     private var connection: NSXPCConnection?
-    private var isHoldingSleepDisabled = false
+    private lazy var holdKeeper = SleepHoldKeeper { [unowned self] disable in
+        try await send(disable)
+    }
+
+    var onSleepHoldLost: (() -> Void)? {
+        get { holdKeeper.onLost }
+        set { holdKeeper.onLost = newValue }
+    }
 
     private init() {
         self.service = SMAppService.daemon(plistName: Self.plistName)
@@ -81,8 +91,10 @@ final class HelperManager {
     }
 
     func setSleepDisabled(_ disable: Bool) async throws {
-        // Cleared first, so a disconnect during the call doesn't turn it back on.
-        isHoldingSleepDisabled = false
+        try await holdKeeper.set(disable)
+    }
+
+    private func send(_ disable: Bool) async throws {
         try await call { (proxy, finish: @escaping (Result<Void, Error>) -> Void) in
             proxy.setSleepDisabled(disable) { remoteError in
                 if let remoteError {
@@ -92,7 +104,6 @@ final class HelperManager {
                 }
             }
         }
-        isHoldingSleepDisabled = disable
     }
 
     /// An update replaces the app's files but not the running helper, so the
@@ -142,26 +153,26 @@ final class HelperManager {
 
     /// The helper restores sleep when it restarts or loses the app, so a lost
     /// connection has to ask again.
-    private func reconnectIfHolding() {
+    private func restoreHoldOnNewConnection() {
         invalidateConnection()
-        guard isHoldingSleepDisabled else { return }
         Task {
-            do {
-                try await setSleepDisabled(true)
-            } catch {
-                NSLog("Awayke: couldn't restore the sleep setting: \(error.localizedDescription)")
-            }
+            await holdKeeper.restore()
         }
     }
 
     private func makeConnection() -> NSXPCConnection {
         let conn = NSXPCConnection(machServiceName: Self.machServiceName, options: .privileged)
         conn.remoteObjectInterface = NSXPCInterface(with: AwaykeHelperProtocol.self)
-        conn.invalidationHandler = { [weak self] in
-            DispatchQueue.main.async { self?.connection = nil }
+        conn.invalidationHandler = { [weak self, weak conn] in
+            // A replaced connection reports late and must not drop the new one.
+            DispatchQueue.main.async {
+                if self?.connection === conn {
+                    self?.connection = nil
+                }
+            }
         }
         conn.interruptionHandler = { [weak self] in
-            DispatchQueue.main.async { self?.reconnectIfHolding() }
+            DispatchQueue.main.async { self?.restoreHoldOnNewConnection() }
         }
         conn.resume()
         return conn

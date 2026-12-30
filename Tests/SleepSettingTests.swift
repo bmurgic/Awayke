@@ -70,36 +70,46 @@ private func checkSleepHold() {
         .appendingPathComponent("awayke-marker-\(UUID().uuidString)")
     var helperWrites: [Bool] = []
     var helperWriteError: NSError?
+    var failRestore = false
     func makeSleepHold() -> SleepHold {
-        SleepHold(write: { helperWrites.append($0); return $0 ? helperWriteError : nil },
+        SleepHold(write: { helperWrites.append($0); return $0 || failRestore ? helperWriteError : nil },
                   markerURL: markerURL)
     }
     var markerExists: Bool { FileManager.default.fileExists(atPath: markerURL.path) }
 
     let hold = makeSleepHold()
-    hold.recover()
+    _ = hold.recover()
     checkBool(helperWrites.isEmpty, true, "helper leaves a setting it did not make")
     _ = hold.set(true, owner: 1)
     checkBool(helperWrites == [true] && markerExists, true, "helper records the setting it makes")
-    hold.ownerGone(2)
+    _ = hold.ownerGone(2)
     checkBool(helperWrites == [true], true, "another client leaving changes nothing")
-    hold.ownerGone(1)
+    _ = hold.ownerGone(1)
     checkBool(helperWrites == [true, false] && !markerExists, true,
               "helper restores sleep when Awayke dies")
 
     helperWrites = []
     _ = hold.set(true, owner: 1)
     _ = hold.set(false, owner: 1)
-    hold.ownerGone(1)
+    _ = hold.ownerGone(1)
     checkBool(helperWrites == [true, false], true, "a released setting is not restored twice")
 
     helperWrites = []
     _ = hold.set(true, owner: 1)
-    makeSleepHold().recover()
+    _ = makeSleepHold().recover()
     checkBool(helperWrites == [true, false] && !markerExists, true,
               "helper restores sleep after a restart")
 
+    _ = hold.set(true, owner: 1)
     helperWriteError = NSError(domain: "test", code: 1)
+    helperWrites = []
+    failRestore = true
+    checkBool(hold.ownerGone(1) != nil && markerExists, true,
+              "a failed restore is reported and keeps the record")
+    failRestore = false
+    checkBool(makeSleepHold().recover() == nil && !markerExists, true,
+              "the next start restores what failed")
+
     checkBool(hold.set(true, owner: 1) != nil && !markerExists, true,
               "a failed setting leaves no record")
     helperWriteError = nil
