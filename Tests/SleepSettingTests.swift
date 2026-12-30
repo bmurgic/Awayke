@@ -2,6 +2,13 @@ import Foundation
 import Security
 
 func checkSleepSetting() {
+    checkSleepSettingModes()
+    checkLidReevaluation()
+    checkSleepHold()
+    checkClientRequirement()
+}
+
+private func checkSleepSettingModes() {
     // With the helper approved, the system sleep setting is the lid override,
     // because powerd clears the kernel lid flag when a cable changes.
     for target in [WakeMode.displayCanSleep, .displayAwake] {
@@ -24,7 +31,9 @@ func checkSleepSetting() {
     checkWakeMode(cancelledSilent.0.mode, .off, "failed sleep setting stays off")
     checkBool(cancelledSilent.1.isPreventingSystemIdleSleep, false,
               "failed sleep setting releases assertions")
+}
 
+private func checkLidReevaluation() {
     // Turning the sleep setting off does not re-check a closed lid, so the lid
     // flag is set and cleared, unless macOS is keeping the Mac awake itself.
     func reevaluation(blockedByMacOS: Bool, settingStaysOn: Int) -> (writes: [Bool], waits: Int, done: Bool) {
@@ -53,7 +62,9 @@ func checkSleepSetting() {
     let blockedReevaluation = reevaluation(blockedByMacOS: true, settingStaysOn: 0)
     checkBool(blockedReevaluation.writes.isEmpty && blockedReevaluation.done, true,
               "reevaluation leaves macOS's own lid flag alone")
+}
 
+private func checkSleepHold() {
     // The helper owns the sleep setting, so the setting can't outlive the app.
     let markerURL = FileManager.default.temporaryDirectory
         .appendingPathComponent("awayke-marker-\(UUID().uuidString)")
@@ -92,7 +103,9 @@ func checkSleepSetting() {
     checkBool(hold.set(true, owner: 1) != nil && !markerExists, true,
               "a failed setting leaves no record")
     helperWriteError = nil
+}
 
+private func checkClientRequirement() {
     // Only the app that carries the helper may use it.
     var calculatorCode: SecStaticCode?
     SecStaticCodeCreateWithPath(
