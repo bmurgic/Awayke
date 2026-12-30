@@ -46,8 +46,8 @@ While Awayke is on, double-click the icon to switch between black or white and p
 
 Quitting Awayke always re-enables sleep.
 
-> **The screen can go black when Awayke turns off.**
-> If the lid is closed and the icon is filled, in any color, an external screen can go black for a second or two when you turn off, quit, or update Awayke. macOS starts its normal closed-lid sleep as soon as Awayke stops blocking it. Sometimes the Mac then goes to sleep. To avoid this, open the lid first.
+> **With an external screen, the Mac can stay awake after Awayke turns off.**
+> While an external screen and AC power are both connected, macOS itself keeps the Mac awake with the lid closed. Disconnect either one and the Mac sleeps.
 
 ## Install
 
