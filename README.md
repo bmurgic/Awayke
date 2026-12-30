@@ -32,11 +32,11 @@ Click the laptop icon to keep your Mac awake, even with the lid closed. The icon
 
 | Icon | Mac | Screen | How to turn it on |
 |---|---|---|---|
-| Outline | Sleeps normally | Sleeps normally | Click while Awayke is on |
-| Filled, black or white | Stays awake | Can sleep | Single-click |
+| Outline | Sleeps normally | Sleeps normally | Single-click while Awayke is on |
+| Filled, black or white | Stays awake | Can sleep | Single-click while Awayke is off |
 | Filled, purple | Stays awake | Stays awake | Double-click |
 
-If the icon is black or white, double-click it to switch to purple. A running timer or session continues.
+While Awayke is on, double-click the icon to switch between black or white and purple. A running timer or session continues.
 
 **Right-click** for a bounded session. The session keeps the current color, or starts in black or white if Awayke is off:
 

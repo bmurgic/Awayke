@@ -27,14 +27,12 @@ enum WakeMode: Equatable {
 
     func target(after action: StatusClickAction) -> WakeMode {
         switch (self, action) {
-        case (.off, .singleClick):
+        case (.off, .singleClick), (.displayAwake, .doubleClick):
             return .displayCanSleep
         case (.displayCanSleep, .singleClick), (.displayAwake, .singleClick):
             return .off
         case (.off, .doubleClick), (.displayCanSleep, .doubleClick):
             return .displayAwake
-        case (.displayAwake, .doubleClick):
-            return .off
         }
     }
 }
