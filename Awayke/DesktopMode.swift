@@ -17,9 +17,12 @@ nonisolated enum DesktopMode {
     /// Each check that fails returns false, so Awayke clears its override.
     /// A wrong "true" is the worse mistake: powerd would not know about the
     /// flag, and the Mac would stay awake in a bag.
-    static func isActive() -> Bool {
+    static func isActive(
+        copyPowerSourcesInfo: () -> Unmanaged<CFTypeRef>? = IOPSCopyPowerSourcesInfo
+    ) -> Bool {
         #if arch(arm64)
-        return isOnACPower() && hasOnlineExternalScreen() && hasExternalScreenHardware()
+        return isOnACPower(copyPowerSourcesInfo()) && hasOnlineExternalScreen()
+            && hasExternalScreenHardware()
         #else
         // Intel kernels track the external screen in a separate flag, so
         // clearing the override there does not start a sleep.
@@ -27,8 +30,8 @@ nonisolated enum DesktopMode {
         #endif
     }
 
-    private static func isOnACPower() -> Bool {
-        guard let powerSources = IOPSCopyPowerSourcesInfo()?.takeRetainedValue() else {
+    private static func isOnACPower(_ info: Unmanaged<CFTypeRef>?) -> Bool {
+        guard let powerSources = info?.takeRetainedValue() else {
             return false
         }
         let provider = IOPSGetProvidingPowerSourceType(powerSources)?

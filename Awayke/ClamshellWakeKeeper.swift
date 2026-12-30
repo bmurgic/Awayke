@@ -30,7 +30,7 @@ final class ClamshellWakeKeeper: ClamshellSleepControlling {
 
     init(
         setSleepDisabled: @escaping SleepOverrideWriter = writeClamshellSleepDisabled,
-        isClosedLidSleepBlockedByMacOS: @escaping () -> Bool = DesktopMode.isActive
+        isClosedLidSleepBlockedByMacOS: @escaping () -> Bool = { DesktopMode.isActive() }
     ) {
         self.setSleepDisabled = setSleepDisabled
         self.isClosedLidSleepBlockedByMacOS = isClosedLidSleepBlockedByMacOS

@@ -569,6 +569,14 @@ _ = sharedOverrideKeeper.allow()
 checkBool(overrideWrites == [true, true, false], true,
           "turning off clears the lid override when macOS does not need it")
 
+// IOPSCopyPowerSourcesInfo returns NULL when macOS has no power information.
+// A forced unwrap there crashes this test run.
+let monitorWithoutPowerInfo = BatteryMonitor(copyPowerSourcesInfo: { nil })
+checkBool(monitorWithoutPowerInfo.currentSnapshot() == nil, true,
+          "missing power information gives no battery reading")
+checkBool(DesktopMode.isActive(copyPowerSourcesInfo: { nil }), false,
+          "missing power information does not count as AC power")
+
 if failures > 0 {
     print("\(failures) failing")
     exit(1)
