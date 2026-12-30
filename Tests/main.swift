@@ -219,8 +219,8 @@ checkWakeMode(WakeMode.off.target(after: .doubleClick), .displayAwake,
               "double click turns on and keeps the display awake")
 checkWakeMode(WakeMode.displayCanSleep.target(after: .doubleClick), .displayAwake,
               "double click switches to display-awake mode")
-checkWakeMode(WakeMode.displayAwake.target(after: .doubleClick), .off,
-              "double click turns display-awake mode off")
+checkWakeMode(WakeMode.displayAwake.target(after: .doubleClick), .displayCanSleep,
+              "double click switches back to display-can-sleep mode")
 
 checkWakeMode(WakeMode.off.modeForNewSession, .displayCanSleep,
               "menu session started while off lets the display sleep")

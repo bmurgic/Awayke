@@ -631,7 +631,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .displayCanSleep:
             return "Awayke is on, screen can sleep. \(sessionToolTip)Single-click to turn off; double-click to keep the screen awake too."
         case .displayAwake:
-            return "Awayke is on, screen stays awake. \(sessionToolTip)Single-click or double-click to turn off."
+            return "Awayke is on, screen stays awake. \(sessionToolTip)Single-click to turn off; double-click to let the screen sleep."
         }
     }
 
