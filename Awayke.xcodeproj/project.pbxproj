@@ -8,10 +8,12 @@
 
 /* Begin PBXBuildFile section */
 		1A1919E98EBF28B4D3ABCDB7 /* AwaykeHelperProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 403D4D1091F6AB1DE294467F /* AwaykeHelperProtocol.swift */; };
-		40A06EDB8B9E081FF172EBCF /* daemonphantom.Awayke.Helper.plist in Copy Launchd Plist */ = {isa = PBXBuildFile; fileRef = 9008D6280D64E35A7E26F390 /* daemonphantom.Awayke.Helper.plist */; };
+		40A06EDB8B9E081FF172EBCF /* daemonphantom.Awayke.SleepHelper.plist in Copy Launchd Plist */ = {isa = PBXBuildFile; fileRef = 9008D6280D64E35A7E26F390 /* daemonphantom.Awayke.SleepHelper.plist */; };
+		7C1B2A9D4E5F60718293A4B5 /* daemonphantom.Awayke.Helper.plist in Copy Launchd Plist */ = {isa = PBXBuildFile; fileRef = 7C1B2A9D4E5F60718293A4B6 /* daemonphantom.Awayke.Helper.plist */; };
 		6662F55F00982674A8E5740F /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3B9579A53B199F110C734AE7 /* Cocoa.framework */; };
 		91BA4D41E83D0FD69AF70F54 /* AwaykeHelper in Copy Helper Executable */ = {isa = PBXBuildFile; fileRef = BF17FFB0B2FED00859C33618 /* AwaykeHelper */; };
 		A930076810B214AF46241762 /* AwaykeHelperProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 403D4D1091F6AB1DE294467F /* AwaykeHelperProtocol.swift */; };
+		B7C1D2E3F4A5968778695A4B /* HelperPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8D2E3F4A5B6079889706B5C /* HelperPolicy.swift */; };
 		F4A02996A5AC7A09443089DF /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4EE5E29CE5B4BC5AE2AC4EA /* main.swift */; };
 /* End PBXBuildFile section */
 
@@ -32,7 +34,8 @@
 			dstPath = Contents/Library/LaunchDaemons;
 			dstSubfolderSpec = 1;
 			files = (
-				40A06EDB8B9E081FF172EBCF /* daemonphantom.Awayke.Helper.plist in Copy Launchd Plist */,
+				40A06EDB8B9E081FF172EBCF /* daemonphantom.Awayke.SleepHelper.plist in Copy Launchd Plist */,
+				7C1B2A9D4E5F60718293A4B5 /* daemonphantom.Awayke.Helper.plist in Copy Launchd Plist */,
 			);
 			name = "Copy Launchd Plist";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -56,8 +59,10 @@
 		58E4984D1966ADF326E5DF03 /* AwaykeHelper.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = AwaykeHelper.entitlements; sourceTree = "<group>"; };
 		63929AEB2FBA1D060015E6CF /* Awayke.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Awayke.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7A0CE4675BB92A00559876EA /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		9008D6280D64E35A7E26F390 /* daemonphantom.Awayke.Helper.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = daemonphantom.Awayke.Helper.plist; sourceTree = "<group>"; };
+		9008D6280D64E35A7E26F390 /* daemonphantom.Awayke.SleepHelper.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = daemonphantom.Awayke.SleepHelper.plist; sourceTree = "<group>"; };
+		7C1B2A9D4E5F60718293A4B6 /* daemonphantom.Awayke.Helper.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = daemonphantom.Awayke.Helper.plist; sourceTree = "<group>"; };
 		BF17FFB0B2FED00859C33618 /* AwaykeHelper */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = text; path = AwaykeHelper; sourceTree = BUILT_PRODUCTS_DIR; };
+		C8D2E3F4A5B6079889706B5C /* HelperPolicy.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HelperPolicy.swift; sourceTree = "<group>"; };
 		C4EE5E29CE5B4BC5AE2AC4EA /* main.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -140,9 +145,11 @@
 			isa = PBXGroup;
 			children = (
 				C4EE5E29CE5B4BC5AE2AC4EA /* main.swift */,
+				C8D2E3F4A5B6079889706B5C /* HelperPolicy.swift */,
 				403D4D1091F6AB1DE294467F /* AwaykeHelperProtocol.swift */,
 				7A0CE4675BB92A00559876EA /* Info.plist */,
-				9008D6280D64E35A7E26F390 /* daemonphantom.Awayke.Helper.plist */,
+				9008D6280D64E35A7E26F390 /* daemonphantom.Awayke.SleepHelper.plist */,
+				7C1B2A9D4E5F60718293A4B6 /* daemonphantom.Awayke.Helper.plist */,
 				58E4984D1966ADF326E5DF03 /* AwaykeHelper.entitlements */,
 			);
 			path = AwaykeHelper;
@@ -249,6 +256,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				F4A02996A5AC7A09443089DF /* main.swift in Sources */,
+				B7C1D2E3F4A5968778695A4B /* HelperPolicy.swift in Sources */,
 				A930076810B214AF46241762 /* AwaykeHelperProtocol.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -402,7 +410,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 2.6.1;
+				MARKETING_VERSION = 2.7.0;
 				PRODUCT_BUNDLE_IDENTIFIER = daemonphantom.Awayke;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -434,7 +442,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 2.6.1;
+				MARKETING_VERSION = 2.7.0;
 				PRODUCT_BUNDLE_IDENTIFIER = daemonphantom.Awayke;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;

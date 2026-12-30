@@ -24,7 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var wakeModeController = WakeModeController(
         assertions: displayKeeper,
         clamshell: clamshellKeeper,
-        fallback: powerManager
+        systemSleep: powerManager
     )
     private lazy var statusInteractionController = StatusItemInteractionController(
         onAction: { [weak self] action in
@@ -67,12 +67,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case timer
         case lidReopened
         case idle(minutes: Int)
+        case helperLost
 
         var notificationBody: String {
             switch self {
             case .timer: return "Timer finished."
             case .lidReopened: return "The lid was reopened."
             case .idle(let minutes): return "No activity for \(minutes) minutes."
+            case .helperLost: return "Lost the helper that was blocking sleep."
             }
         }
     }
@@ -89,7 +91,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        Task { await helper.removeLegacyHelper() }
         helper.register()
+        helper.onSleepHoldLost = { [weak self] in self?.endSession(reason: .helperLost) }
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.autosaveName = "Awayke"
@@ -124,7 +128,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Silently reset it via the helper. Skipped if the helper isn't
         // approved (no password prompt for cleanup the user didn't ask for).
         if helper.isUsable {
-            powerManager.disableSleep(false) { _ in }
+            // Clicks wait until the helper is current and the reset is done,
+            // so the reset can't undo a turn-on.
+            powerChangeInFlight = true
+            Task {
+                await helper.replaceOutdatedHelper()
+                guard helper.isUsable else {
+                    powerChangeInFlight = false
+                    return
+                }
+                // The helper only, so this cleanup never asks for a password.
+                do {
+                    try await helper.setSleepDisabled(false)
+                } catch {
+                    NSLog("Awayke: couldn't reset the sleep setting: \(error.localizedDescription)")
+                }
+                powerChangeInFlight = false
+            }
         }
 
         if threshold > 0 {
@@ -292,6 +312,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.overrideBattery = false
                     self.refreshStatusItem()
                     self.notify(title: "Awayke turned off", body: reason.notificationBody)
+                    // The Mac can now sleep against the user's wish, so this
+                    // one is not left to a notification they may not allow.
+                    if case .helperLost = reason {
+                        self.presentError(HelperError.sleepHoldLost)
+                    }
                 case .failure(let error):
                     // Do not claim the session ended if the active wake
                     // mechanism could not be restored. The icon remains
@@ -309,7 +334,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         self.lidSession.start(lidClosed: self.lidMonitor.isClosed)
                     }
                     self.refreshStatusItem()
-                    self.presentError(error)
+                    if case .helperLost = reason {
+                        self.presentError(HelperError.sleepHoldUncleared(error))
+                    } else {
+                        self.presentError(error)
+                    }
                 }
             }
         }
@@ -590,8 +619,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
 
-        helper.unregister()
-        NSApp.terminate(nil)
+        // Sleep is restored while the helper is still there to do it.
+        wakeModeController.apply(.off) { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.helper.unregister()
+                NSApp.terminate(nil)
+            }
+        }
     }
 
     // MARK: - Notifications

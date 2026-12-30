@@ -36,7 +36,7 @@ end
 main_ref     = find_or_make_ref(helper_group, 'main.swift')
 protocol_ref = find_or_make_ref(helper_group, 'AwaykeHelperProtocol.swift')
 info_ref     = find_or_make_ref(helper_group, 'Info.plist')
-launchd_ref  = find_or_make_ref(helper_group, 'daemonphantom.Awayke.Helper.plist')
+launchd_ref  = find_or_make_ref(helper_group, 'daemonphantom.Awayke.SleepHelper.plist')
 entitle_ref  = find_or_make_ref(helper_group, 'AwaykeHelper.entitlements')
 
 # --- Helper target compiles main.swift + protocol.swift ---
@@ -101,6 +101,12 @@ unless copy_plist_phase
 end
 unless copy_plist_phase.files_references.include?(launchd_ref)
   copy_plist_phase.add_file_reference(launchd_ref)
+end
+# The old releases' plist is never registered. macOS needs it in the bundle to
+# unregister the helper those releases left behind.
+legacy_ref = find_or_make_ref(helper_group, 'daemonphantom.Awayke.Helper.plist')
+unless copy_plist_phase.files_references.include?(legacy_ref)
+  copy_plist_phase.add_file_reference(legacy_ref)
 end
 
 project.save
