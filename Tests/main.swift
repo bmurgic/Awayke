@@ -546,6 +546,37 @@ failedSwitchAssertions.updateDisplayResult = .success(())
 failedSwitchMode.0.apply(.displayAwake) { _ in }
 checkWakeMode(failedSwitchMode.0.mode, .displayAwake, "failed mode switch can be retried")
 
+// macOS and Awayke share one kernel flag. Clearing it while macOS also needs
+// it starts a closed-lid sleep, which blanks the external screen.
+var overrideWrites: [Bool] = []
+var isBlockedByMacOS = true
+let sharedOverrideKeeper = ClamshellWakeKeeper(
+    setSleepDisabled: { disabled in
+        overrideWrites.append(disabled)
+        return .success(())
+    },
+    isClosedLidSleepBlockedByMacOS: { isBlockedByMacOS }
+)
+_ = sharedOverrideKeeper.prevent()
+_ = sharedOverrideKeeper.allow()
+checkBool(overrideWrites == [true], true,
+          "turning off leaves the lid override set while macOS needs it")
+_ = sharedOverrideKeeper.prevent()
+checkBool(overrideWrites == [true, true], true,
+          "turning on again after a hand-back sets the lid override again")
+isBlockedByMacOS = false
+_ = sharedOverrideKeeper.allow()
+checkBool(overrideWrites == [true, true, false], true,
+          "turning off clears the lid override when macOS does not need it")
+
+// IOPSCopyPowerSourcesInfo returns NULL when macOS has no power information.
+// A forced unwrap there crashes this test run.
+let monitorWithoutPowerInfo = BatteryMonitor(copyPowerSourcesInfo: { nil })
+checkBool(monitorWithoutPowerInfo.currentSnapshot() == nil, true,
+          "missing power information gives no battery reading")
+checkBool(DesktopMode.isActive(copyPowerSourcesInfo: { nil }), false,
+          "missing power information does not count as AC power")
+
 if failures > 0 {
     print("\(failures) failing")
     exit(1)

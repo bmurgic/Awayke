@@ -22,7 +22,14 @@ final class BatteryMonitor {
     /// and once immediately on `start()`.
     var onChange: ((BatterySnapshot) -> Void)?
 
+    private let copyPowerSourcesInfo: () -> Unmanaged<CFTypeRef>?
     private var runLoopSource: CFRunLoopSource?
+
+    init(
+        copyPowerSourcesInfo: @escaping () -> Unmanaged<CFTypeRef>? = IOPSCopyPowerSourcesInfo
+    ) {
+        self.copyPowerSourcesInfo = copyPowerSourcesInfo
+    }
 
     func start() {
         guard runLoopSource == nil else { return }
@@ -48,8 +55,10 @@ final class BatteryMonitor {
     }
 
     func currentSnapshot() -> BatterySnapshot? {
-        let blob = IOPSCopyPowerSourcesInfo().takeRetainedValue()
-        let sources = IOPSCopyPowerSourcesList(blob).takeRetainedValue() as [CFTypeRef]
+        // Both calls return NULL when macOS has no power information.
+        guard let blob = copyPowerSourcesInfo()?.takeRetainedValue(),
+              let sources = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as [CFTypeRef]?
+        else { return nil }
 
         for source in sources {
             guard let desc = IOPSGetPowerSourceDescription(blob, source)?
