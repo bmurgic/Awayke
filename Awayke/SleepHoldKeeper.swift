@@ -38,8 +38,12 @@ final class SleepHoldKeeper {
         }
     }
 
-    /// The wish is checked right before each send, with no suspension in
-    /// between, so a turn-off can't be overtaken.
+    /// A sender asks this right before it submits, with no suspension in
+    /// between, so a turn-on can't overtake a turn-off.
+    func shouldSubmit(_ disable: Bool) -> Bool {
+        !disable || isWanted
+    }
+
     func restore() async {
         for attempt in 1...attempts {
             guard isWanted else { return }

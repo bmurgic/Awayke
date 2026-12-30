@@ -21,8 +21,16 @@ func checkSleepHoldKeeper() {
         var failuresLeft = 0
         var lostCount = 0
         var duringPause: () async -> Void = {}
-        let keeper = SleepHoldKeeper(
+        var beforeSubmit: () async -> Void = {}
+        var keeper: SleepHoldKeeper!
+        keeper = SleepHoldKeeper(
             send: { disable in
+                // Like the real sender, which may be suspended before it
+                // submits and asks right before it does.
+                if disable {
+                    await beforeSubmit()
+                }
+                guard keeper.shouldSubmit(disable) else { return }
                 sent.append(disable)
                 if failuresLeft > 0 {
                     failuresLeft -= 1
@@ -50,6 +58,13 @@ func checkSleepHoldKeeper() {
         checkBool(sent == [true, false], true, "a turn-off wins over a pending restore")
 
         duringPause = {}
+        try? await keeper.set(true)
+        sent = []
+        beforeSubmit = { try? await keeper.set(false) }
+        await keeper.restore()
+        checkBool(sent == [false], true, "a turn-off before submission stops the restore")
+        beforeSubmit = {}
+
         try? await keeper.set(true)
         sent = []
         failuresLeft = 100

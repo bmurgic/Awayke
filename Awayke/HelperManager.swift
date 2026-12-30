@@ -19,6 +19,7 @@ enum HelperError: LocalizedError {
     case connectionFailed(String)
     case remoteError(Error)
     case sleepHoldLost
+    case sleepHoldUncleared(Error)
 
     var errorDescription: String? {
         switch self {
@@ -30,6 +31,10 @@ enum HelperError: LocalizedError {
             return underlying.localizedDescription
         case .sleepHoldLost:
             return "Lost the connection to Awayke's helper, so Awayke turned itself off."
+        case .sleepHoldUncleared(let underlying):
+            return "Lost the connection to Awayke's helper and couldn't turn Awayke off, so don't "
+                + "rely on the icon: your Mac may sleep, or may be unable to. Turn Awayke off again. "
+                + "(\(underlying.localizedDescription))"
         }
     }
 }
@@ -96,6 +101,10 @@ final class HelperManager {
 
     private func send(_ disable: Bool) async throws {
         try await call { (proxy, finish: @escaping (Result<Void, Error>) -> Void) in
+            guard holdKeeper.shouldSubmit(disable) else {
+                finish(.success(()))
+                return
+            }
             proxy.setSleepDisabled(disable) { remoteError in
                 if let remoteError {
                     finish(.failure(HelperError.remoteError(remoteError)))

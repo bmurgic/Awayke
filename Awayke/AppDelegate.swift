@@ -333,7 +333,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         self.lidSession.start(lidClosed: self.lidMonitor.isClosed)
                     }
                     self.refreshStatusItem()
-                    self.presentError(error)
+                    if case .helperLost = reason {
+                        self.presentError(HelperError.sleepHoldUncleared(error))
+                    } else {
+                        self.presentError(error)
+                    }
                 }
             }
         }
