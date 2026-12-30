@@ -394,6 +394,7 @@ final class FakeClamshellSleep: ClamshellSleepControlling {
     var allowResult: Result<Void, Error> = .success(())
     private(set) var preventCount = 0
     private(set) var allowCount = 0
+    private(set) var reevaluateCount = 0
 
     func prevent() -> Result<Void, Error> {
         preventCount += 1
@@ -404,9 +405,15 @@ final class FakeClamshellSleep: ClamshellSleepControlling {
         allowCount += 1
         return allowResult
     }
+
+    func reevaluateLid(completion: @escaping () -> Void) {
+        reevaluateCount += 1
+        completion()
+    }
 }
 
-final class FakeSleepFallback: SleepFallbackControlling {
+final class FakeSleepFallback: SystemSleepControlling {
+    var canDisableSleepSilently = false
     var enableResult: Result<Void, Error> = .success(())
     var disableResult: Result<Void, Error> = .success(())
     private(set) var calls: [Bool] = []
@@ -426,7 +433,7 @@ func makeWakeController(
     let controller = WakeModeController(
         assertions: assertions,
         clamshell: clamshell,
-        fallback: fallback
+        systemSleep: fallback
     )
     return (controller, assertions, clamshell, fallback)
 }
@@ -576,6 +583,8 @@ checkBool(monitorWithoutPowerInfo.currentSnapshot() == nil, true,
           "missing power information gives no battery reading")
 checkBool(DesktopMode.isActive(copyPowerSourcesInfo: { nil }), false,
           "missing power information does not count as AC power")
+
+checkSleepSetting()
 
 if failures > 0 {
     print("\(failures) failing")

@@ -86,7 +86,9 @@ No more wedging an HDMI cable into the hinge.
 
 Most keep-awake tools use `caffeinate` or IOKit power assertions. Those stop the display and idle sleep, but macOS handles lid-close sleep on a separate path that ignores them. The only reliable override is Apple's own `pmset disablesleep`.
 
-`pmset` needs root, so Awayke installs a small privileged helper daemon via `SMAppService` on first run. The menubar app talks to the helper over XPC; the helper runs `pmset -a disablesleep 1` or `0`. You approve the helper once. After that, toggling is silent and survives reboots.
+`pmset` needs root, so Awayke installs a small privileged helper daemon via `SMAppService` on first run. The menubar app talks to the helper over XPC; the helper runs `pmset -a disablesleep 1` or `0`, and accepts only the Awayke app it ships in. You approve the helper once. After that, toggling is silent. If Awayke crashes or is killed, the helper switches sleep back on.
+
+Unlike the lighter closed-lid override in macOS, this setting stays in place when you connect or disconnect a charger or a screen.
 
 ## Is this safe?
 
@@ -100,8 +102,9 @@ Use at your own risk.
 ## Caveats
 
 - `pmset -a disablesleep` is system-wide. While Awayke is active, nothing sleeps from a closed lid.
-- macOS still forces sleep on critical battery, regardless of `disablesleep`.
-- If Awayke crashes or the Mac loses power while active, the setting may persist. Toggle it off and on again, or run `sudo pmset -a disablesleep 0` in Terminal.
+- Don't count on macOS to force sleep on low battery or overheating while Awayke is on. Use **Auto-off on low battery**.
+- While Awayke is on, Apple menu > Sleep does nothing.
+- If the Mac loses power while Awayke is active, the helper switches sleep back on at the next start. Without an approved helper, run `sudo pmset -a disablesleep 0` in Terminal.
 
 ## Why not Amphetamine?
 

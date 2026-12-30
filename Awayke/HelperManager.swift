@@ -40,6 +40,7 @@ final class HelperManager {
 
     private let service: SMAppService
     private var connection: NSXPCConnection?
+    private var isHoldingSleepDisabled = false
 
     private init() {
         self.service = SMAppService.daemon(plistName: Self.plistName)
@@ -80,38 +81,77 @@ final class HelperManager {
     }
 
     func setSleepDisabled(_ disable: Bool) async throws {
-        let proxy = try ensureProxy()
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+        // Cleared first, so a disconnect during the call doesn't turn it back on.
+        isHoldingSleepDisabled = false
+        try await call { (proxy, finish: @escaping (Result<Void, Error>) -> Void) in
             proxy.setSleepDisabled(disable) { remoteError in
                 if let remoteError {
-                    continuation.resume(throwing: HelperError.remoteError(remoteError))
+                    finish(.failure(HelperError.remoteError(remoteError)))
                 } else {
-                    continuation.resume()
+                    finish(.success(()))
                 }
             }
         }
+        isHoldingSleepDisabled = disable
     }
 
-    private func ensureProxy() throws -> AwaykeHelperProtocol {
+    /// An update replaces the app's files but not the running helper, so the
+    /// old one is unregistered when it does not report the current version.
+    func replaceOutdatedHelper() async {
+        guard isUsable else { return }
+        let runningVersion = try? await call { (proxy, finish: @escaping (Result<Int, Error>) -> Void) in
+            proxy.version { finish(.success($0)) }
+        }
+        guard runningVersion != AwaykeHelperConstants.version else { return }
+
+        invalidateConnection()
+        do {
+            try await service.unregister()
+            try service.register()
+        } catch {
+            NSLog("Awayke: replacing the outdated helper failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// Exactly one of the reply or the connection's error handler runs.
+    private func call<Value>(
+        _ body: (AwaykeHelperProtocol, @escaping (Result<Value, Error>) -> Void) -> Void
+    ) async throws -> Value {
         guard isUsable else { throw HelperError.helperUnavailable }
 
-        let conn = connection ?? makeConnection()
-        connection = conn
+        let openConnection = connection ?? makeConnection()
+        connection = openConnection
 
-        var proxyError: Error?
-        let proxy = conn.remoteObjectProxyWithErrorHandler { error in
-            proxyError = error
-        } as? AwaykeHelperProtocol
+        return try await withCheckedThrowingContinuation { continuation in
+            let proxy = openConnection.remoteObjectProxyWithErrorHandler { error in
+                continuation.resume(throwing: HelperError.connectionFailed(error.localizedDescription))
+            } as? AwaykeHelperProtocol
+            guard let proxy else {
+                continuation.resume(throwing: HelperError.connectionFailed(
+                    "Couldn't cast remote proxy to AwaykeHelperProtocol"))
+                return
+            }
+            body(proxy) { continuation.resume(with: $0) }
+        }
+    }
 
-        if let proxyError {
-            connection?.invalidate()
-            connection = nil
-            throw HelperError.connectionFailed(proxyError.localizedDescription)
+    private func invalidateConnection() {
+        connection?.invalidate()
+        connection = nil
+    }
+
+    /// The helper restores sleep when it restarts or loses the app, so a lost
+    /// connection has to ask again.
+    private func reconnectIfHolding() {
+        invalidateConnection()
+        guard isHoldingSleepDisabled else { return }
+        Task {
+            do {
+                try await setSleepDisabled(true)
+            } catch {
+                NSLog("Awayke: couldn't restore the sleep setting: \(error.localizedDescription)")
+            }
         }
-        guard let proxy else {
-            throw HelperError.connectionFailed("Couldn't cast remote proxy to AwaykeHelperProtocol")
-        }
-        return proxy
     }
 
     private func makeConnection() -> NSXPCConnection {
@@ -121,7 +161,7 @@ final class HelperManager {
             DispatchQueue.main.async { self?.connection = nil }
         }
         conn.interruptionHandler = { [weak self] in
-            DispatchQueue.main.async { self?.connection = nil }
+            DispatchQueue.main.async { self?.reconnectIfHolding() }
         }
         conn.resume()
         return conn

@@ -22,18 +22,29 @@ enum ClamshellWakeError: LocalizedError {
 
 final class ClamshellWakeKeeper: ClamshellSleepControlling {
     typealias SleepOverrideWriter = (_ disabled: Bool) -> Result<Void, Error>
+    typealias Scheduler = (_ delay: TimeInterval, _ work: @escaping () -> Void) -> Void
 
+    private let reevaluationDelay: TimeInterval = 0.25
+    private let reevaluationAttempts = 12
     private let maintenanceInterval: TimeInterval = 1
     private let setSleepDisabled: SleepOverrideWriter
     private let isClosedLidSleepBlockedByMacOS: () -> Bool
+    private let isSystemSleepDisabled: () -> Bool
+    private let schedule: Scheduler
     private var maintenanceTimer: Timer?
 
     init(
         setSleepDisabled: @escaping SleepOverrideWriter = writeClamshellSleepDisabled,
-        isClosedLidSleepBlockedByMacOS: @escaping () -> Bool = { DesktopMode.isActive() }
+        isClosedLidSleepBlockedByMacOS: @escaping () -> Bool = { DesktopMode.isActive() },
+        isSystemSleepDisabled: @escaping () -> Bool = readSystemSleepDisabled,
+        schedule: @escaping Scheduler = { delay, work in
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        }
     ) {
         self.setSleepDisabled = setSleepDisabled
         self.isClosedLidSleepBlockedByMacOS = isClosedLidSleepBlockedByMacOS
+        self.isSystemSleepDisabled = isSystemSleepDisabled
+        self.schedule = schedule
     }
 
     func prevent() -> Result<Void, Error> {
@@ -67,9 +78,43 @@ final class ClamshellWakeKeeper: ClamshellSleepControlling {
         return .success(())
     }
 
+    /// Turning the system sleep setting off does not make the kernel look at a
+    /// closed lid again. Setting and clearing the lid flag does. The setting
+    /// reaches the kernel after `pmset` returns, so this waits for it first.
+    func reevaluateLid(completion: @escaping () -> Void) {
+        reevaluateLid(attemptsLeft: reevaluationAttempts, completion: completion)
+    }
+
+    private func reevaluateLid(attemptsLeft: Int, completion: @escaping () -> Void) {
+        schedule(reevaluationDelay) { [self] in
+            if isSystemSleepDisabled(), attemptsLeft > 1 {
+                reevaluateLid(attemptsLeft: attemptsLeft - 1, completion: completion)
+                return
+            }
+            if !isClosedLidSleepBlockedByMacOS(), case .success = setSleepDisabled(true) {
+                _ = setSleepDisabled(false)
+            }
+            completion()
+        }
+    }
+
     deinit {
         _ = allow()
     }
+}
+
+private func readSystemSleepDisabled() -> Bool {
+    let rootDomain = IOServiceGetMatchingService(
+        kIOMainPortDefault,
+        IOServiceMatching("IOPMrootDomain")
+    )
+    guard rootDomain != IO_OBJECT_NULL else { return false }
+    defer { IOObjectRelease(rootDomain) }
+
+    let property = IORegistryEntryCreateCFProperty(
+        rootDomain, "SleepDisabled" as CFString, kCFAllocatorDefault, 0
+    )?.takeRetainedValue()
+    return property as? Bool ?? false
 }
 
 private func writeClamshellSleepDisabled(_ disabled: Bool) -> Result<Void, Error> {

@@ -11,9 +11,12 @@ protocol WakeAssertionControlling: AnyObject {
 protocol ClamshellSleepControlling: AnyObject {
     func prevent() -> Result<Void, Error>
     func allow() -> Result<Void, Error>
+    func reevaluateLid(completion: @escaping () -> Void)
 }
 
-protocol SleepFallbackControlling: AnyObject {
+protocol SystemSleepControlling: AnyObject {
+    /// False when changing the setting would ask for an admin password.
+    var canDisableSleepSilently: Bool { get }
     func disableSleep(_ disable: Bool,
                       completion: @escaping (Result<Void, Error>) -> Void)
 }
@@ -29,18 +32,18 @@ enum WakeModeControllerError: LocalizedError {
 final class WakeModeController {
     private let assertions: WakeAssertionControlling
     private let clamshell: ClamshellSleepControlling
-    private let fallback: SleepFallbackControlling
+    private let systemSleep: SystemSleepControlling
 
     private(set) var mode = WakeMode.off
-    private var isFallbackActive = false
+    private var isSystemSleepDisabled = false
     private var isTransitioning = false
 
     init(assertions: WakeAssertionControlling,
          clamshell: ClamshellSleepControlling,
-         fallback: SleepFallbackControlling) {
+         systemSleep: SystemSleepControlling) {
         self.assertions = assertions
         self.clamshell = clamshell
-        self.fallback = fallback
+        self.systemSleep = systemSleep
     }
 
     func apply(_ target: WakeMode,
@@ -94,22 +97,37 @@ final class WakeModeController {
             return
         }
 
+        // The system sleep setting is the override that holds: powerd clears
+        // the lid flag whenever a charger or screen is connected or removed.
+        // The lid flag is only for a Mac without an approved helper.
+        if systemSleep.canDisableSleepSilently {
+            disableSystemSleep(for: target, completion: completion)
+            return
+        }
+
         switch clamshell.prevent() {
         case .success:
-            isFallbackActive = false
+            isSystemSleepDisabled = false
             finish(mode: target, completion: completion)
         case .failure:
             _ = clamshell.allow()
-            fallback.disableSleep(true) { [weak self] result in
-                guard let self else { return }
-                switch result {
-                case .success:
-                    self.isFallbackActive = true
-                    self.finish(mode: target, completion: completion)
-                case .failure(let error):
-                    self.assertions.allow()
-                    self.finish(error: error, completion: completion)
-                }
+            disableSystemSleep(for: target, completion: completion)
+        }
+    }
+
+    private func disableSystemSleep(
+        for target: WakeMode,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        systemSleep.disableSleep(true) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success:
+                self.isSystemSleepDisabled = true
+                self.finish(mode: target, completion: completion)
+            case .failure(let error):
+                self.assertions.allow()
+                self.finish(error: error, completion: completion)
             }
         }
     }
@@ -120,14 +138,16 @@ final class WakeModeController {
             return
         }
 
-        if isFallbackActive {
-            fallback.disableSleep(false) { [weak self] result in
+        if isSystemSleepDisabled {
+            systemSleep.disableSleep(false) { [weak self] result in
                 guard let self else { return }
                 switch result {
                 case .success:
-                    self.isFallbackActive = false
+                    self.isSystemSleepDisabled = false
                     self.assertions.allow()
-                    self.finish(mode: .off, completion: completion)
+                    self.clamshell.reevaluateLid {
+                        self.finish(mode: .off, completion: completion)
+                    }
                 case .failure(let error):
                     self.finish(error: error, completion: completion)
                 }

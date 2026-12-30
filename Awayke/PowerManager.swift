@@ -3,7 +3,8 @@
 //  Awayke
 //
 //  Toggles `pmset -a disablesleep` via the helper when approved, or via
-//  osascript with admin privileges as a fallback.
+//  osascript with admin privileges as a fallback. powerd never clears this
+//  setting, so it holds through charger and screen changes.
 //
 
 import Foundation
@@ -23,13 +24,15 @@ enum PowerManagerError: LocalizedError {
     }
 }
 
-final class PowerManager: SleepFallbackControlling {
+final class PowerManager: SystemSleepControlling {
 
     private let helper: HelperManager
 
     init(helper: HelperManager = .shared) {
         self.helper = helper
     }
+
+    var canDisableSleepSilently: Bool { helper.isUsable }
 
     func disableSleep(_ disable: Bool, completion: @escaping (Result<Void, Error>) -> Void) {
         let mainCompletion: (Result<Void, Error>) -> Void = { result in

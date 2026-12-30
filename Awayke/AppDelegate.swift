@@ -24,7 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var wakeModeController = WakeModeController(
         assertions: displayKeeper,
         clamshell: clamshellKeeper,
-        fallback: powerManager
+        systemSleep: powerManager
     )
     private lazy var statusInteractionController = StatusItemInteractionController(
         onAction: { [weak self] action in
@@ -124,7 +124,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Silently reset it via the helper. Skipped if the helper isn't
         // approved (no password prompt for cleanup the user didn't ask for).
         if helper.isUsable {
-            powerManager.disableSleep(false) { _ in }
+            // Clicks wait until the helper is current and the reset is done,
+            // so the reset can't undo a turn-on.
+            powerChangeInFlight = true
+            Task {
+                await helper.replaceOutdatedHelper()
+                guard helper.isUsable else {
+                    powerChangeInFlight = false
+                    return
+                }
+                powerManager.disableSleep(false) { [weak self] _ in
+                    self?.powerChangeInFlight = false
+                }
+            }
         }
 
         if threshold > 0 {
@@ -590,8 +602,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
 
-        helper.unregister()
-        NSApp.terminate(nil)
+        // Sleep is restored while the helper is still there to do it.
+        wakeModeController.apply(.off) { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.helper.unregister()
+                NSApp.terminate(nil)
+            }
+        }
     }
 
     // MARK: - Notifications
