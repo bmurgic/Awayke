@@ -2,6 +2,29 @@ import Foundation
 import Security
 
 func checkSleepSetting() {
+    // With the helper approved, the system sleep setting is the lid override,
+    // because powerd clears the kernel lid flag when a cable changes.
+    for target in [WakeMode.displayCanSleep, .displayAwake] {
+        let silent = makeWakeController()
+        silent.3.canDisableSleepSilently = true
+        silent.0.apply(target) { _ in }
+        checkWakeMode(silent.0.mode, target, "\(target) turns on through the sleep setting")
+        checkBool(silent.3.calls == [true], true, "\(target) disables system sleep")
+        checkBool(silent.2.preventCount == 0, true, "\(target) does not rely on the lid flag")
+        silent.0.apply(.off) { _ in }
+        checkBool(silent.3.calls == [true, false], true, "\(target) off restores system sleep")
+        checkBool(silent.2.reevaluateCount == 1, true, "\(target) off makes macOS look at the lid again")
+        checkBool(silent.2.allowCount == 0, true, "\(target) off has no lid flag to clear")
+    }
+
+    let cancelledSilent = makeWakeController()
+    cancelledSilent.3.canDisableSleepSilently = true
+    cancelledSilent.3.enableResult = .failure(TestWakeError.failed)
+    cancelledSilent.0.apply(.displayAwake) { _ in }
+    checkWakeMode(cancelledSilent.0.mode, .off, "failed sleep setting stays off")
+    checkBool(cancelledSilent.1.isPreventingSystemIdleSleep, false,
+              "failed sleep setting releases assertions")
+
     // Turning the sleep setting off does not re-check a closed lid, so the lid
     // flag is set and cleared, unless macOS is keeping the Mac awake itself.
     func reevaluation(blockedByMacOS: Bool, settingStaysOn: Int) -> (writes: [Bool], waits: Int, done: Bool) {
