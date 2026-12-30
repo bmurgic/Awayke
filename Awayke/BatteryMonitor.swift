@@ -48,8 +48,10 @@ final class BatteryMonitor {
     }
 
     func currentSnapshot() -> BatterySnapshot? {
-        let blob = IOPSCopyPowerSourcesInfo().takeRetainedValue()
-        let sources = IOPSCopyPowerSourcesList(blob).takeRetainedValue() as [CFTypeRef]
+        // Both calls return NULL when macOS has no power information.
+        guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let sources = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as [CFTypeRef]?
+        else { return nil }
 
         for source in sources {
             guard let desc = IOPSGetPowerSourceDescription(blob, source)?

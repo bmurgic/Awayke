@@ -28,7 +28,9 @@ nonisolated enum DesktopMode {
     }
 
     private static func isOnACPower() -> Bool {
-        let powerSources = IOPSCopyPowerSourcesInfo().takeRetainedValue()
+        guard let powerSources = IOPSCopyPowerSourcesInfo()?.takeRetainedValue() else {
+            return false
+        }
         let provider = IOPSGetProvidingPowerSourceType(powerSources)?
             .takeUnretainedValue() as String?
         return provider == kIOPMACPowerKey
